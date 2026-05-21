@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Newton's 3rd Law Water Rocket Simulator with Graphs</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #1e293b;
+            color: #f8fafc;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        h1 { margin-bottom: 5px; color: #38bdf8; }
+        h2 { margin-top: 0; margin-bottom: 15px; font-size: 16px; color: #94a3b8; font-weight: 400; }
+        .container {
+            display: flex;
+            gap: 20px;
+            max-width: 1000px;
+            width: 100%;
+            background-color: #0f172a;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 10px 15px -3px rgba(0,0,0,0.5);
+        }
+        .canvas-area {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        canvas {
+            border-radius: 8px;
+            border: 2px solid #334155;
+        }
+        #simCanvas {
+            background: linear-gradient(to bottom, #bae6fd, #e0f2fe);
+        }
+        #graphCanvas {
+            background-color: #1e293b;
+        }
+        .controls {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        label { font-weight: 600; color: #94a3b8; font-size: 14px;}
+        input[type="range"] { width: 100%; accent-color: #38bdf8; }
+        .btn {
+            background-color: #0284c7;
+            color: white;
+            border: none;
+            padding: 12px;
+            border-radius: 6px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .btn:hover { background-color: #0369a1; }
+        .btn-reset { background-color: #475569; }
+        .btn-reset:hover { background-color: #334155; }
+        .telemetry {
+            background-color: #1e293b;
+            padding: 15px;
+            border-radius: 8px;
+            border-left: 4px solid #38bdf8;
+            font-family: monospace;
+        }
+        .telemetry div {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 4px;
+        }
+        .value-display { font-weight: bold; color: #38bdf8; }
+        .legend {
+            background-color: #1e293b;
+            padding: 10px;
+            border-radius: 6px;
+            font-size: 13px;
+        }
+        .legend-item { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+        .box-red { width: 12px; height: 12px; background-color: #ef4444; border-radius: 2px; }
+        .box-blue { width: 12px; height: 12px; background-color: #3b82f6; border-radius: 2px; }
+    </style>
+</head>
+<body>
+
+    <h1>Water Rocket Simulation</h1>
+    <h2>Newton's Third Law Demonstration: Action, Reaction & Flight Telemetry</h2>
+    
+    <div class="container">
+        <div class="canvas-area">
+            <canvas id="simCanvas" width="400" height="380"></canvas>
+            <canvas id="graphCanvas" width="400" height="180"></canvas>
+        </div>
+        
+        <div class="controls">
+            <button class="btn" id="launchBtn">LAUNCH</button>
+            <button class="btn btn-reset" id="resetBtn">RESET</button>
+            
+            <div class="control-group">
+                <label>Air Pressure: <span class="value-display" id="pressureVal">4.0</span> bar</label>
+                <input type="range" id="paramPressure" min="1.5" max="8.0" step="0.1" value="4.0">
+            </div>
+
+            <div class="control-group">
+                <label>Water Volume: <span class="value-display" id="waterVal">0.6</span> L (Total: 2L Bottle)</label>
+                <input type="range" id="paramWater" min="0.1" max="1.5" step="0.05" value="0.6">
+            </div>
+
+            <div class="control-group">
+                <label>Dry Mass: <span class="value-display" id="massVal">0.15</span> kg</label>
+                <input type="range" id="paramMass" min="0.05" max="0.5" step="0.01" value="0.15">
+            </div>
+
+            <div class="legend">
+                <div class="legend-item"><div class="box-red"></div> <strong>Reaction Force:</strong> Thrust on Rocket (Upward)</div>
+                <div class="legend-item"><div class="box-blue"></div> <strong>Action Force:</strong> Exhaust expelled (Downward)</div>
+            </div>
+            
+            <div class="telemetry">
+                <h3>Telemetry</h3>
+                <div><span>State:</span><span id="telState" style="color:#f43f5e">Ready</span></div>
+                <div><span>Altitude:</span><span><span id="telAlt">0.0</span> m</span></div>
+                <div><span>Velocity:</span><span><span id="telVel">0.0</span> m/s</span></div>
+                <div><span>Max Altitude:</span><span><span id="telMaxAlt">0.0</span> m</span></div>
+                <div><span>Thrust:</span><span><span id="telThrust">0.0</span> N</span></div>
+            </div>
+        </div>
+    </div>
+
+<script>
+const canvas = document.getElementById('simCanvas');
+const ctx = canvas.getContext('2d');
+const graphCanvas = document.getElementById('graphCanvas');
+const gCtx = graphCanvas.getContext('2d');
+
+const G = 9.81;            
+const RHO_WATER = 1000;    
+const P_ATM = 101325;      
+const V_BOTTLE = 0.002;    
+const A_NOZZLE = 0.000113; 
+const CD = 0.5;            
+const RHO_AIR_EXT = 1.225; 
+const A_ROCKET = 0.0078;   
+
+let simState = "READY"; 
+let alt = 0;            
+let vel = 0;            
+let maxAlt = 0;
+let time = 0;
+let dt = 1/60;          
+let angle = 0; 
+
+let initPressure, initWaterVol, dryMass;
+let currentPressure, currentWaterVol, currentAirVol, currentMass;
+let lastThrust = 0; 
+
+let dataPoints = [];
+
+function updateParameters() {
+    if (simState !== "READY") return;
+    initPressure = parseFloat(document.getElementById('paramPressure').value) * 100000; 
+    initWaterVol = parseFloat(document.getElementById('paramWater').value) / 1000;     
+    dryMass = parseFloat(document.getElementById('paramMass').value);
+
+    document.getElementById('pressureVal').innerText = document.getElementById('paramPressure').value;
+    document.getElementById('waterVal').innerText = document.getElementById('paramWater').value;
+    document.getElementById('massVal').innerText = document.getElementById('paramMass').value;
+
+    resetSim();
+}
+
+['paramPressure', 'paramWater', 'paramMass'].forEach(id => {
+    document.getElementById(id).addEventListener('input', updateParameters);
+});
+
+document.getElementById('launchBtn').addEventListener('click', () => {
+    if (simState === "READY") simState = "WATER_THRUST";
+});
+
+document.getElementById('resetBtn').addEventListener('click', resetSim);
+
+function resetSim() {
+    simState = "READY";
+    alt = 0;
+    vel = 0;
+    maxAlt = 0;
+    time = 0;
+    angle = 0; 
+    lastThrust = 0;
+    dataPoints = [{t: 0, y: 0}]; 
+    currentPressure = initPressure + P_ATM; 
+    currentWaterVol = initWaterVol;
+    currentAirVol = V_BOTTLE - currentWaterVol;
+    currentMass = dryMass + (currentWaterVol * RHO_WATER);
+    updateTelemetry(0);
+}
+
+function updatePhysics() {
+    if (simState === "READY" || simState === "FINISHED") return;
+
+    let thrust = 0;
+
+    if (simState === "WATER_THRUST") {
+        if (currentWaterVol > 0) {
+            let P_diff = currentPressure - P_ATM;
+            if (P_diff < 0) P_diff = 0;
+            
+            let v_exit = Math.sqrt((2 * P_diff) / RHO_WATER);
+            let dV = A_NOZZLE * v_exit * dt;
+            
+            currentWaterVol -= dV;
+            if (currentWaterVol <= 0) {
+                currentWaterVol = 0;
+                simState = "AIR_THRUST";
+            }
+            
+            let prevAirVol = currentAirVol;
+            currentAirVol = V_BOTTLE - currentWaterVol;
+            currentPressure = currentPressure * Math.pow((prevAirVol / currentAirVol), 1.4);
+
+            let massFlow = RHO_WATER * A_NOZZLE * v_exit;
+            thrust = massFlow * v_exit;
+        } else {
+            simState = "AIR_THRUST";
+        }
+    }
+
+    if (simState === "AIR_THRUST") {
+        let P_diff = currentPressure - P_ATM;
+        if (P_diff > 0) {
+            let v_exit = Math.sqrt((2 * P_diff) / RHO_AIR_EXT);
+            thrust = RHO_AIR_EXT * A_NOZZLE * (v_exit * v_exit);
+            currentPressure -= (currentPressure - P_ATM) * 0.2; 
+        } else {
+            currentPressure = P_ATM;
+            simState = "COAST";
+        }
+    }
+
+    currentMass = dryMass + (currentWaterVol * RHO_WATER);
+    lastThrust = thrust;
+
+    let drag = 0.5 * CD * RHO_AIR_EXT * (vel * vel) * A_ROCKET * Math.sign(vel);
+    let netForce = thrust - (currentMass * G) - drag;
+    
+    let acc = netForce / currentMass;
+    vel += acc * dt;
+    alt += vel * dt;
+
+    if (alt > maxAlt) maxAlt = alt;
+
+    if (vel < 0 && simState === "COAST") {
+        simState = "DESCENT";
+    }
+
+    if (simState === "DESCENT") {
+        if (angle < Math.PI) {
+            angle += 0.08; 
+            if (angle > Math.PI) angle = Math.PI;
+        }
+    }
+
+    // Check impact conditions *before* logging the coordinate step
+    if (alt <= 0 && time > 0.2) {
+        alt = 0;
+        vel = 0;
+        simState = "FINISHED";
+        // Push exact zero landing point to map nicely to the axis limit
+        dataPoints.push({t: time, y: 0});
+    } else {
+        time += dt;
+        dataPoints.push({t: time, y: alt});
+    }
+    
+    updateTelemetry(thrust);
+}
+
+function updateTelemetry(thrust) {
+    document.getElementById('telState').innerText = simState;
+    document.getElementById('telAlt').innerText = alt.toFixed(1);
+    document.getElementById('telVel').innerText = vel.toFixed(1);
+    document.getElementById('telMaxAlt').innerText = maxAlt.toFixed(1);
+    document.getElementById('telThrust').innerText = thrust.toFixed(1);
+}
+
+function drawArrow(x, y, length, angle, color) {
+    if (length <= 0) return;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(0, 0); ctx.lineTo(0, -length); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-8, -length); ctx.lineTo(8, -length); ctx.lineTo(0, -length - 12);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    let skyGradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+    let blueIntensity = Math.max(50, 220 - Math.floor(alt * 1.5));
+    skyGradient.addColorStop(0, `rgb(${blueIntensity-40}, ${blueIntensity-10}, 255)`);
+    skyGradient.addColorStop(1, '#bae6fd');
+    ctx.fillStyle = skyGradient;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = "#1e3a8a";
+    ctx.fillRect(0, canvas.height - 30, canvas.width, 30);
+    ctx.fillStyle = "#10b981";
+    ctx.fillRect(0, canvas.height - 30, canvas.width, 6);
+
+    let rocketY = canvas.height - 55; 
+    if (simState !== "READY") {
+        rocketY -= (alt / (maxAlt || 1)) * (canvas.height - 120) || 0; 
+        if (simState === "FINISHED") rocketY = canvas.height - 55;
+    }
+    let rocketX = canvas.width / 2;
+
+    if (simState === "WATER_THRUST") {
+        ctx.save(); ctx.translate(rocketX, rocketY); ctx.rotate(angle);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
+        ctx.beginPath(); ctx.moveTo(-8, 30); ctx.lineTo(8, 30);
+        ctx.lineTo(Math.random() * 20 - 10, 70 + (Math.random() * 30));
+        ctx.closePath(); ctx.fill(); ctx.restore();
+    }
+
+    ctx.save();
+    ctx.translate(rocketX, rocketY);
+    ctx.rotate(angle);
+    ctx.fillStyle = "#ef4444";
+    ctx.beginPath(); ctx.moveTo(0, -30); ctx.lineTo(-12, 0); ctx.lineTo(12, 0); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "rgba(56, 189, 248, 0.7)"; ctx.strokeStyle = "#0284c7"; ctx.lineWidth = 2;
+    ctx.fillRect(-12, 0, 24, 30); ctx.strokeRect(-12, 0, 24, 30);
+
+    if (currentWaterVol > 0) {
+        ctx.fillStyle = "rgba(30, 64, 175, 0.6)";
+        let waterPct = currentWaterVol / initWaterVol;
+        let waterHeight = 28 * (initWaterVol / V_BOTTLE) * waterPct;
+        ctx.fillRect(-11, 30 - waterHeight, 22, waterHeight); 
+    }
+    ctx.fillStyle = "#ef4444";
+    ctx.beginPath(); ctx.moveTo(-12, 15); ctx.lineTo(-22, 30); ctx.lineTo(-12, 30); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(12, 15); ctx.lineTo(22, 30); ctx.lineTo(12, 30); ctx.fill();
+    ctx.restore();
+
+    if (lastThrust > 0 && (simState === "WATER_THRUST" || simState === "AIR_THRUST")) {
+        let arrowScale = Math.min(50, lastThrust * 1.3); 
+        drawArrow(rocketX - 25, rocketY, arrowScale, 0, "#ef4444");
+        drawArrow(rocketX + 25, rocketY + 30, arrowScale, Math.PI, "#3b82f6");
+        ctx.fillStyle = "#ef4444"; ctx.font = "bold 10px sans-serif";
+        ctx.fillText("REACTION (Up)", rocketX - 110, rocketY - (arrowScale/2));
+        ctx.fillStyle = "#3b82f6";
+        ctx.fillText("ACTION (Down)", rocketX + 40, rocketY + 30 + (arrowScale/2));
+    }
+}
+
+function drawGraph() {
+    gCtx.clearRect(0, 0, graphCanvas.width, graphCanvas.height);
+    
+    let paddingLeft = 45;
+    let paddingBottom = 25;
+    let paddingTop = 15;
+    let paddingRight = 15;
+    
+    let graphWidth = graphCanvas.width - paddingLeft - paddingRight;
+    let graphHeight = graphCanvas.height - paddingTop - paddingBottom;
+    
+    gCtx.strokeStyle = "#334155";
+    gCtx.lineWidth = 1;
+    gCtx.strokeRect(paddingLeft, paddingTop, graphWidth, graphHeight);
+    
+    // Lock max tracking bounds to total active flight duration
+    let maxTimeSeen = Math.max(5, time);
+    let maxAltSeen = Math.max(20, maxAlt * 1.1);
+
+    gCtx.fillStyle = "#94a3b8";
+    gCtx.font = "10px monospace";
+    gCtx.textAlign = "right";
+    gCtx.fillText(maxAltSeen.toFixed(0) + "m", paddingLeft - 5, paddingTop + 5);
+    gCtx.fillText("0m", paddingLeft - 5, paddingTop + graphHeight);
+    
+    gCtx.textAlign = "center";
+    gCtx.fillText("0s", paddingLeft, paddingTop + graphHeight + 15);
+    gCtx.fillText(maxTimeSeen.toFixed(1) + "s", paddingLeft + graphWidth, paddingTop + graphHeight + 15);
+    
+    gCtx.fillStyle = "#38bdf8";
+    gCtx.fillText("Altitude vs Time", graphCanvas.width / 2, paddingTop - 4);
+
+    if (dataPoints.length > 1) {
+        gCtx.strokeStyle = "#38bdf8";
+        gCtx.lineWidth = 2.5;
+        gCtx.beginPath();
+        
+        for (let i = 0; i < dataPoints.length; i++) {
+            let pt = dataPoints[i];
+            let x = paddingLeft + (pt.t / maxTimeSeen) * graphWidth;
+            let y = paddingTop + graphHeight - (pt.y / maxAltSeen) * graphHeight;
+            
+            if (i === 0) gCtx.moveTo(x, y);
+            else gCtx.lineTo(x, y);
+        }
+        gCtx.stroke();
+    }
+    
+    if (maxAlt > 0) {
+        let apogeeY = paddingTop + graphHeight - (maxAlt / maxAltSeen) * graphHeight;
+        gCtx.strokeStyle = "rgba(244, 63, 94, 0.4)";
+        gCtx.lineWidth = 1;
+        gCtx.setLineDash([]);
+        gCtx.beginPath();
+        gCtx.moveTo(paddingLeft, apogeeY);
+        gCtx.lineTo(paddingLeft + graphWidth, apogeeY);
+        gCtx.stroke();
+        
+        gCtx.fillStyle = "#f43f5e";
+        gCtx.font = "9px sans-serif";
+        gCtx.textAlign = "right";
+        gCtx.fillText("Apogee: " + maxAlt.toFixed(1) + "m", paddingLeft + graphWidth - 5, apogeeY - 3);
+    }
+}
+
+function loop() {
+    updatePhysics();
+    draw();
+    drawGraph();
+    requestAnimationFrame(loop);
+}
+
+updateParameters();
+loop();
+</script>
+
+</body>
+</html>
